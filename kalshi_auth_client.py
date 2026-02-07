@@ -303,9 +303,17 @@ class KalshiAuthClient:
         url = f"{self.base_url}{path}"
         headers = self._build_auth_headers(method.upper(), full_path)
 
+        headers["Content-Type"] = "application/json"
+        headers["Accept"] = "application/json"
+
         response = self._session.request(method, url, headers=headers, **kwargs)
 
-        # Raise on HTTP errors so callers get clear exceptions
+        # On error, log the response body for debugging before raising
+        if not response.ok:
+            logger.error(
+                "%s %s → %s: %s",
+                method.upper(), url, response.status_code, response.text,
+            )
         response.raise_for_status()
         return response
 
