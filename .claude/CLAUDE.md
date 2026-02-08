@@ -201,9 +201,10 @@ Main loop accumulates pass/fail counts and exits with `sys.exit(0 if failed == 0
 
 ### Notebook Imports
 
-Notebooks must add the project root to sys.path before importing:
+Notebooks change the working directory to the project root so that `.env` and credential files resolve correctly, then add it to `sys.path`:
 ```python
 import sys, os
-sys.path.insert(0, os.path.join(os.getcwd(), ".."))
+os.chdir(os.path.join(os.path.dirname("__file__"), ".."))
+sys.path.insert(0, os.getcwd())
 from src.market_data_client import MarketDataClient
 ```
