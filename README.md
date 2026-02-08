@@ -1,62 +1,56 @@
-# Experiment 1.1 — Authentication & Basic Connectivity
+# Kalshi Prediction Markets — API Exploration
 
-A Python authentication client for the **Kalshi prediction markets API** that
-maintains a stable connection with automatic session refresh.
+A Python toolkit for the **Kalshi prediction markets API**, built incrementally
+through a series of experiments. Covers authentication, market discovery,
+historical data analysis, news aggregation, and news-to-market mapping.
 
-## Architecture
+## Experiments Completed
+
+| # | Experiment | What it builds | Key files |
+|---|-----------|----------------|-----------|
+| 1.1 | **Authentication & Connectivity** | RSA-PSS signed auth client with automatic session refresh | `src/kalshi_auth_client.py` |
+| 1.2 | **Market Discovery & Data Extraction** | Market/event/series discovery, orderbooks, search, DataFrames | `src/market_data_client.py` |
+| 1.3 | **Historical Data Access** | Candlestick (OHLC) retrieval, trade history, volatility & trend analysis | `src/historical_data_client.py` |
+| 2.1 | **News-to-Market Mapping** | Google News RSS fetcher + keyword-based relevance scoring to match articles to markets | `src/news_aggregator.py`, `src/market_news_mapper.py` |
+
+Detailed write-ups for each experiment are in the [`docs/`](docs/) folder.
+
+## Project Structure
 
 ```
-┌──────────────────────────────────────────────────────┐
-│                  KalshiAuthClient                     │
-│                                                      │
-│  ┌────────────────┐   ┌──────────────────────────┐   │
-│  │  RSA-PSS       │   │  Session Manager         │   │
-│  │  Per-Request    │   │                          │   │
-│  │  Signing        │   │  • Created-at timestamp  │   │
-│  │                 │   │  • 30-min lifetime        │   │
-│  │  KALSHI-ACCESS- │   │  • 25-min refresh gate   │   │
-│  │  KEY / TIMESTAMP│   │  • Auto re-validate      │   │
-│  │  / SIGNATURE    │   │                          │   │
-│  └────────────────┘   └──────────────────────────┘   │
-│                                                      │
-│  Public methods:                                     │
-│    get_exchange_status()   get_balance()              │
-│    health_check()          get_markets()              │
-│    session_info()          get_positions()            │
-└──────────────────────────────────────────────────────┘
+├── src/                           # Client library package
+│   ├── __init__.py                # Re-exports all public classes
+│   ├── kalshi_auth_client.py      # Auth, signing, session refresh
+│   ├── market_data_client.py      # Market discovery & data
+│   ├── historical_data_client.py  # Candlesticks, trades, analysis
+│   ├── news_aggregator.py         # Google News RSS fetcher
+│   └── market_news_mapper.py      # News-to-market mapping
+├── tests/                         # Test scripts
+│   ├── test_sustained_connection.py
+│   ├── test_market_discovery.py
+│   ├── test_historical_data.py
+│   └── test_news_mapping.py
+├── notebooks/                     # Jupyter experiment notebooks
+│   ├── experiment_1.2_demo.ipynb
+│   ├── experiment_1.3_demo.ipynb
+│   └── experiment_2.1_demo.ipynb
+├── docs/                          # Experiment summaries
+│   ├── EXPERIMENT_1.2_SUMMARY.md
+│   ├── EXPERIMENT_1.3_SUMMARY.md
+│   └── EXPERIMENT_2.1_SUMMARY.md
+├── .env.example
+├── .gitignore
+├── README.md
+└── requirements.txt
 ```
-
-### How Authentication Works
-
-Kalshi's v2 API uses **per-request RSA-PSS signing** — every HTTP request
-carries three headers computed from your API key ID and private key:
-
-| Header | Value |
-|--------|-------|
-| `KALSHI-ACCESS-KEY` | Your API key ID |
-| `KALSHI-ACCESS-TIMESTAMP` | Current time (ms since epoch) |
-| `KALSHI-ACCESS-SIGNATURE` | `base64(RSA-PSS-Sign(timestamp + method + path))` |
-
-There is no server-issued bearer token. Each call is independently authenticated.
-
-### Session Refresh Logic
-
-To demonstrate token-lifecycle management (the Experiment 1.1 requirement),
-the client wraps the stateless signing in a **session-management layer**:
-
-1. A logical session starts when `authenticate()` succeeds.
-2. At **25 minutes** (`REFRESH_THRESHOLD_SEC`) the session is proactively
-   refreshed by making a lightweight validation call.
-3. At **30 minutes** (`SESSION_LIFETIME_SEC`) the session is considered
-   expired and triggers a full re-authentication.
-4. All of this happens transparently — callers just call API methods.
 
 ## Setup
 
 ### 1. Clone & install dependencies
 
 ```bash
-cd experimenting-w-kalshi-api
+git clone https://github.com/micrubin1/Messing-w-kalshi.git
+cd Messing-w-kalshi
 python -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
@@ -91,63 +85,53 @@ git-ignored automatically.
 ### As a library
 
 ```python
-from src import KalshiAuthClient
+from src import KalshiAuthClient, MarketDataClient, HistoricalDataClient
 
-client = KalshiAuthClient()           # reads .env, connects automatically
+# Authenticate
+client = KalshiAuthClient()
 
-status = client.get_exchange_status()  # {'exchange_active': True, ...}
-balance = client.get_balance_dollars() # 1000.00
-health = client.health_check()         # {'status': 'healthy', ...}
-info = client.session_info()           # session timing snapshot
+# Discover markets
+mdc = MarketDataClient()
+markets = mdc.get_all_markets(status="open")
+df = mdc.markets_to_df(markets)
+
+# Historical analysis
+hdc = HistoricalDataClient(auth_client=mdc.auth)
+candles = hdc.get_price_history("KXBTC-26FEB0901-T79249.99", days=7, interval="1h")
+volatility = hdc.calculate_volatility("KXBTC-26FEB0901-T79249.99", days=30)
+
+# News-to-market mapping
+from src import NewsAggregator, MarketNewsMapper
+
+agg = NewsAggregator()
+mapper = MarketNewsMapper(market_client=mdc, news_agg=agg)
+mappings = mapper.map_news_to_markets(markets[:10], days_back=7)
 ```
 
-### Quick smoke test
+### Running tests
 
 ```bash
-python -m src.kalshi_auth_client
-```
-
-### Sustained connection tests
-
-```bash
-# Basic — single auth + a few API calls (~10s)
+# Sustained connection (basic / quick / extended)
 python tests/test_sustained_connection.py basic
 
-# Quick — 5-minute stability test, checks every 30s
-python tests/test_sustained_connection.py quick
+# Market discovery
+python tests/test_market_discovery.py
 
-# Extended — 2-hour endurance test, exercises the session refresh cycle
-python tests/test_sustained_connection.py extended
+# Historical data
+python tests/test_historical_data.py
+
+# News-to-market mapping
+python tests/test_news_mapping.py
 ```
 
-## Project Structure
+### Jupyter notebooks
 
+```bash
+cd notebooks
+jupyter notebook
 ```
-├── src/                           # Client library package
-│   ├── __init__.py                # Re-exports all public classes
-│   ├── kalshi_auth_client.py      # Auth, signing, session refresh
-│   ├── market_data_client.py      # Market discovery & data
-│   ├── historical_data_client.py  # Candlesticks, trades, analysis
-│   ├── news_aggregator.py         # Google News RSS fetcher
-│   └── market_news_mapper.py      # News-to-market mapping
-├── tests/                         # Test scripts
-│   ├── test_sustained_connection.py
-│   ├── test_market_discovery.py
-│   ├── test_historical_data.py
-│   └── test_news_mapping.py
-├── notebooks/                     # Jupyter experiment notebooks
-│   ├── experiment_1.2_demo.ipynb
-│   ├── experiment_1.3_demo.ipynb
-│   └── experiment_2.1_demo.ipynb
-├── docs/                          # Experiment summaries
-│   ├── EXPERIMENT_1.2_SUMMARY.md
-│   ├── EXPERIMENT_1.3_SUMMARY.md
-│   └── EXPERIMENT_2.1_SUMMARY.md
-├── .env.example
-├── .gitignore
-├── README.md
-└── requirements.txt
-```
+
+Each notebook is a self-contained demo for its experiment (1.2, 1.3, 2.1).
 
 ## Environments
 
