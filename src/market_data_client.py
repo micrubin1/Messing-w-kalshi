@@ -28,7 +28,7 @@ from typing import Dict, List, Optional
 
 import pandas as pd
 
-from kalshi_auth_client import KalshiAuthClient
+from .kalshi_auth_client import KalshiAuthClient
 
 logger = logging.getLogger("market_data_client")
 

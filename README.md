@@ -91,7 +91,7 @@ git-ignored automatically.
 ### As a library
 
 ```python
-from kalshi_auth_client import KalshiAuthClient
+from src import KalshiAuthClient
 
 client = KalshiAuthClient()           # reads .env, connects automatically
 
@@ -104,32 +104,50 @@ info = client.session_info()           # session timing snapshot
 ### Quick smoke test
 
 ```bash
-python kalshi_auth_client.py
+python -m src.kalshi_auth_client
 ```
 
 ### Sustained connection tests
 
 ```bash
 # Basic — single auth + a few API calls (~10s)
-python test_sustained_connection.py basic
+python tests/test_sustained_connection.py basic
 
 # Quick — 5-minute stability test, checks every 30s
-python test_sustained_connection.py quick
+python tests/test_sustained_connection.py quick
 
 # Extended — 2-hour endurance test, exercises the session refresh cycle
-python test_sustained_connection.py extended
+python tests/test_sustained_connection.py extended
 ```
 
-## File Overview
+## Project Structure
 
-| File | Purpose |
-|------|---------|
-| `kalshi_auth_client.py` | Main client — auth, signing, session refresh, API methods |
-| `test_sustained_connection.py` | Three-tier test suite (basic / quick / extended) |
-| `requirements.txt` | Python dependencies |
-| `.env.example` | Template for credentials |
-| `.gitignore` | Keeps secrets and build artifacts out of git |
-| `README.md` | This file |
+```
+├── src/                           # Client library package
+│   ├── __init__.py                # Re-exports all public classes
+│   ├── kalshi_auth_client.py      # Auth, signing, session refresh
+│   ├── market_data_client.py      # Market discovery & data
+│   ├── historical_data_client.py  # Candlesticks, trades, analysis
+│   ├── news_aggregator.py         # Google News RSS fetcher
+│   └── market_news_mapper.py      # News-to-market mapping
+├── tests/                         # Test scripts
+│   ├── test_sustained_connection.py
+│   ├── test_market_discovery.py
+│   ├── test_historical_data.py
+│   └── test_news_mapping.py
+├── notebooks/                     # Jupyter experiment notebooks
+│   ├── experiment_1.2_demo.ipynb
+│   ├── experiment_1.3_demo.ipynb
+│   └── experiment_2.1_demo.ipynb
+├── docs/                          # Experiment summaries
+│   ├── EXPERIMENT_1.2_SUMMARY.md
+│   ├── EXPERIMENT_1.3_SUMMARY.md
+│   └── EXPERIMENT_2.1_SUMMARY.md
+├── .env.example
+├── .gitignore
+├── README.md
+└── requirements.txt
+```
 
 ## Environments
 

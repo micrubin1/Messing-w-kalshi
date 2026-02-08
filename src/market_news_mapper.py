@@ -39,8 +39,8 @@ from typing import Dict, List, Optional
 
 import pandas as pd
 
-from market_data_client import MarketDataClient
-from news_aggregator import NewsAggregator, format_articles
+from .market_data_client import MarketDataClient
+from .news_aggregator import NewsAggregator, format_articles
 
 logger = logging.getLogger("market_news_mapper")
 

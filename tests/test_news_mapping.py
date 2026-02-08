@@ -10,11 +10,14 @@ Usage
 """
 
 import logging
+import os
 import sys
 
-from market_data_client import MarketDataClient
-from news_aggregator import NewsAggregator, format_articles
-from market_news_mapper import (
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from src.market_data_client import MarketDataClient
+from src.news_aggregator import NewsAggregator, format_articles
+from src.market_news_mapper import (
     MarketNewsMapper,
     extract_keywords,
     build_search_query,

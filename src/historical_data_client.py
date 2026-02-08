@@ -41,7 +41,7 @@ from typing import Dict, List, Optional, Union
 
 import pandas as pd
 
-from kalshi_auth_client import KalshiAuthClient
+from .kalshi_auth_client import KalshiAuthClient
 
 logger = logging.getLogger("historical_data_client")
 
@@ -547,7 +547,7 @@ if __name__ == "__main__":
         format="%(asctime)s  %(name)s  %(levelname)s  %(message)s",
     )
 
-    from market_data_client import MarketDataClient
+    from .market_data_client import MarketDataClient
 
     print("=" * 60)
     print("Historical Data Client — Quick Smoke Test")

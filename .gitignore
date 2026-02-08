@@ -29,5 +29,8 @@ env/
 .DS_Store
 Thumbs.db
 
+# Data cache
+data_cache/
+
 # Logs
 *.log

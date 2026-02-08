@@ -10,9 +10,12 @@ Usage
 """
 
 import logging
+import os
 import sys
 
-from market_data_client import MarketDataClient, _fp
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from src.market_data_client import MarketDataClient, _fp
 
 # ---------------------------------------------------------------------------
 # ANSI helpers

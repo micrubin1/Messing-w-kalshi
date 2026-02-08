@@ -13,8 +13,10 @@ import logging
 import os
 import sys
 
-from market_data_client import MarketDataClient
-from historical_data_client import HistoricalDataClient
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from src.market_data_client import MarketDataClient
+from src.historical_data_client import HistoricalDataClient
 
 # ---------------------------------------------------------------------------
 # ANSI helpers
