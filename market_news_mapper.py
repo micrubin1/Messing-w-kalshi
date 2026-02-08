@@ -45,6 +45,32 @@ from news_aggregator import NewsAggregator, format_articles
 logger = logging.getLogger("market_news_mapper")
 
 # ---------------------------------------------------------------------------
+# Optional NLP: try to load spaCy at import time
+# ---------------------------------------------------------------------------
+
+_nlp = None  # will be set to a spaCy Language object if available
+
+def _load_spacy():
+    """Attempt to load the spaCy English model.  Returns the model or None."""
+    global _nlp
+    if _nlp is not None:
+        return _nlp
+    try:
+        import spacy
+        # Try the small model first (fastest), then medium
+        for model in ("en_core_web_sm", "en_core_web_md"):
+            try:
+                _nlp = spacy.load(model)
+                logger.info("spaCy model loaded: %s", model)
+                return _nlp
+            except OSError:
+                continue
+        logger.info("No spaCy model found — falling back to simple extraction")
+    except ImportError:
+        logger.info("spaCy not installed — falling back to simple extraction")
+    return None
+
+# ---------------------------------------------------------------------------
 # Stop words and boilerplate patterns
 # ---------------------------------------------------------------------------
 
@@ -156,6 +182,107 @@ def extract_keywords(text: str) -> List[str]:
     return found_entities + keywords
 
 
+def extract_keywords_nlp(text: str) -> List[str]:
+    """Extract keywords using spaCy NER and POS tagging.
+
+    This is smarter than the regex-based ``extract_keywords`` because it:
+
+    1. **Named Entity Recognition (NER)** — automatically detects people,
+       organisations, geo-political entities, dates, monetary values, and
+       events without needing a hardcoded list.
+    2. **POS tagging** — keeps proper nouns (NNP) and regular nouns (NN)
+       that are likely to be meaningful search terms.
+    3. **Noun-chunk merging** — preserves multi-word phrases like
+       "Federal Reserve" or "March Madness" that spaCy identifies as
+       single noun chunks.
+
+    Falls back to ``extract_keywords()`` if spaCy is not available.
+    """
+    nlp = _load_spacy()
+    if nlp is None:
+        return extract_keywords(text)
+
+    if not text:
+        return []
+
+    # Clean boilerplate prefixes before NLP processing
+    cleaned = text
+    for pattern in TITLE_PREFIXES:
+        cleaned = re.sub(pattern, "", cleaned, flags=re.IGNORECASE)
+    cleaned = cleaned.rstrip("?!.")
+
+    doc = nlp(cleaned)
+
+    # --- 1. Named entities (highest priority) ---
+    # Keep entity types that are useful for news search
+    useful_ent_labels = {
+        "PERSON",     # People: "Trump", "Elon Musk"
+        "ORG",        # Organisations: "Federal Reserve", "Apple"
+        "GPE",        # Countries/cities: "United States", "Brazil"
+        "NORP",       # Nationalities/groups: "Democrats", "NATO"
+        "EVENT",      # Named events: "Super Bowl", "Olympics"
+        "PRODUCT",    # Products: "Bitcoin", "iPhone"
+        "WORK_OF_ART",# Titles: "Academy Awards"
+        "LAW",        # Laws/treaties
+        "FAC",        # Facilities/landmarks
+        "LOC",        # Non-GPE locations: "Pacific Ocean"
+    }
+
+    entities: List[str] = []
+    entity_spans = set()  # track char positions to avoid double-counting
+
+    for ent in doc.ents:
+        if ent.label_ in useful_ent_labels:
+            entities.append(ent.text)
+            entity_spans.update(range(ent.start, ent.end))
+
+    # --- 2. Noun chunks (multi-word phrases not caught by NER) ---
+    # e.g. "interest rate", "stock market", "price range"
+    for chunk in doc.noun_chunks:
+        # Skip if overlaps with an already-captured entity
+        chunk_tokens = set(range(chunk.start, chunk.end))
+        if chunk_tokens & entity_spans:
+            continue
+        # Keep chunks with 2+ meaningful words
+        words = [t.text for t in chunk if not t.is_stop and len(t.text) >= 2]
+        if len(words) >= 2:
+            entities.append(chunk.text.strip())
+            entity_spans.update(chunk_tokens)
+
+    # --- 3. Individual nouns and proper nouns not in entities ---
+    nouns: List[str] = []
+    for token in doc:
+        if token.i in entity_spans:
+            continue
+        if token.is_stop or token.is_punct or token.is_space:
+            continue
+        # Keep proper nouns, regular nouns, and numbers
+        if token.pos_ in ("PROPN", "NOUN", "NUM") and len(token.text) >= 2:
+            # Skip market-title filler words that POS tagger might keep
+            if token.text.lower() not in STOP_WORDS:
+                nouns.append(token.text)
+
+    # --- 4. Also check for known entities the NER may have missed ---
+    # (e.g. "S&P 500" is often not in spaCy's training data)
+    lower = cleaned.lower()
+    for entity in KNOWN_ENTITIES:
+        if entity.lower() in lower:
+            # Only add if not already captured
+            if not any(entity.lower() in e.lower() for e in entities):
+                entities.insert(0, entity)
+
+    # Deduplicate while preserving order
+    seen: set = set()
+    result: List[str] = []
+    for kw in entities + nouns:
+        kw_lower = kw.lower()
+        if kw_lower not in seen:
+            seen.add(kw_lower)
+            result.append(kw)
+
+    return result
+
+
 def build_search_query(keywords: List[str], max_terms: int = 5) -> str:
     """Combine keywords into a concise search query string."""
     # Take the most important terms (entities + first few keywords)
@@ -254,12 +381,24 @@ class MarketNewsMapper:
 
     # ---- keyword extraction ----
 
-    def extract_market_keywords(self, market: dict) -> List[str]:
-        """Extract search keywords from a market dict."""
+    def extract_market_keywords(
+        self, market: dict, use_nlp: bool = True,
+    ) -> List[str]:
+        """Extract search keywords from a market dict.
+
+        Parameters
+        ----------
+        use_nlp : bool
+            If *True* (default), use spaCy NER + POS tagging for
+            smarter entity detection.  Falls back to the simple
+            regex method if spaCy is not installed.
+        """
         title = market.get("title") or ""
         subtitle = market.get("yes_sub_title") or ""
         # Combine title and subtitle for richer keyword extraction
         combined = f"{title} {subtitle}".strip()
+        if use_nlp:
+            return extract_keywords_nlp(combined)
         return extract_keywords(combined)
 
     # ---- find news for a market ----
