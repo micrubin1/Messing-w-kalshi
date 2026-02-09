@@ -9,3 +9,5 @@ from .market_news_mapper import (
     build_search_query,
     score_relevance,
 )
+from .sentiment_analyzer import SentimentAnalyzer
+from .sentiment_correlator import SentimentCorrelator
