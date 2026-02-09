@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kalshi Market Data Explorer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .sentiment-pos { color: #16a34a; }
+        .sentiment-neg { color: #dc2626; }
+        .sentiment-neu { color: #6b7280; }
+        .fade-in { animation: fadeIn 0.3s ease-in; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        .price-bar { transition: width 0.5s ease; }
+    </style>
+</head>
+<body class="bg-gray-950 text-gray-100 min-h-screen">
+
+    <!-- Header -->
+    <div class="bg-gray-900 border-b border-gray-800 px-6 py-4">
+        <div class="max-w-5xl mx-auto flex items-center justify-between">
+            <div>
+                <h1 class="text-xl font-bold text-white">Kalshi Market Data Explorer</h1>
+                <p class="text-sm text-gray-400">Live prediction market data pipeline</p>
+            </div>
+            <div id="status" class="text-xs text-gray-500">Connecting...</div>
+        </div>
+    </div>
+
+    <div class="max-w-5xl mx-auto px-6 py-6">
+
+        <!-- Market Selector -->
+        <div class="bg-gray-900 rounded-lg border border-gray-800 p-5 mb-6">
+            <label class="block text-sm font-medium text-gray-400 mb-2">Select a Market</label>
+            <div class="flex gap-3">
+                <select id="marketSelect" class="flex-1 bg-gray-800 border border-gray-700 text-gray-100 rounded-lg px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="">Loading markets...</option>
+                </select>
+                <button id="fetchBtn" onclick="fetchMarketData()" disabled
+                    class="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-700 disabled:text-gray-500 text-white font-medium px-6 py-2.5 rounded-lg transition">
+                    Fetch Data
+                </button>
+            </div>
+        </div>
+
+        <!-- Results -->
+        <div id="results"></div>
+
+    </div>
+
+<script>
+const API = '';
+
+// Load markets on page start
+async function loadMarkets() {
+    try {
+        const res = await fetch(`${API}/api/markets`, {cache: 'no-store'});
+        const markets = await res.json();
+        const sel = document.getElementById('marketSelect');
+        sel.innerHTML = '<option value="">Choose a market...</option>';
+        markets.forEach(m => {
+            const title = m.title.length > 70 ? m.title.slice(0, 67) + '...' : m.title;
+            const price = m.last_price != null ? `$${m.last_price.toFixed(2)}` : '';
+            const vol = m.volume != null ? `${(m.volume).toLocaleString()} vol` : '';
+            sel.innerHTML += `<option value="${m.ticker}">${title}  [${price} | ${vol}]</option>`;
+        });
+        document.getElementById('fetchBtn').disabled = false;
+        document.getElementById('status').innerHTML = `<span class="text-green-500">&#9679;</span> Connected &mdash; ${markets.length} markets loaded`;
+    } catch (e) {
+        document.getElementById('status').innerHTML = '<span class="text-red-500">&#9679;</span> Connection failed';
+        document.getElementById('marketSelect').innerHTML = '<option>Failed to load markets</option>';
+    }
+}
+
+let refreshInterval = null;
+let currentTicker = null;
+
+async function fetchMarketData(isRefresh = false) {
+    const ticker = document.getElementById('marketSelect').value;
+    if (!ticker) return;
+
+    const results = document.getElementById('results');
+    if (!isRefresh) {
+        results.innerHTML = `
+            <div class="bg-gray-900 rounded-lg border border-gray-800 p-8 text-center">
+                <div class="text-gray-400">Fetching live data for <span class="text-white font-medium">${ticker}</span>...</div>
+                <div class="mt-2 text-xs text-gray-600">Querying Kalshi API + Google News + Sentiment Models</div>
+            </div>`;
+    }
+
+    try {
+        const res = await fetch(`${API}/api/market/${ticker}`, {cache: 'no-store'});
+        const d = await res.json();
+        renderMarket(d);
+    } catch (e) {
+        if (!isRefresh) {
+            results.innerHTML = `<div class="bg-red-900/30 border border-red-800 rounded-lg p-4 text-red-400">Error fetching data: ${e.message}</div>`;
+        }
+    }
+
+    // Start auto-refresh if this is a new market selection
+    if (!isRefresh) {
+        if (refreshInterval) clearInterval(refreshInterval);
+        currentTicker = ticker;
+        refreshInterval = setInterval(() => fetchMarketData(true), 30000);
+    }
+}
+
+function sentimentClass(score) {
+    if (score > 0.1) return 'sentiment-pos';
+    if (score < -0.1) return 'sentiment-neg';
+    return 'sentiment-neu';
+}
+
+function sentimentIcon(label) {
+    const icons = { very_positive: '&#9650;&#9650;', positive: '&#9650;', neutral: '&#9644;', negative: '&#9660;', very_negative: '&#9660;&#9660;' };
+    return icons[label] || '&#9644;';
+}
+
+function renderMarket(d) {
+    const yesWidth = d.last_price != null ? (d.last_price * 100) : 50;
+    const noWidth = 100 - yesWidth;
+    const sentColor = sentimentClass(d.avg_sentiment || 0);
+
+    // Price history sparkline (simple CSS bars)
+    let sparkline = '';
+    if (d.price_history && d.price_history.length > 0) {
+        const prices = d.price_history.map(p => p.close);
+        const min = Math.min(...prices) - 0.01;
+        const max = Math.max(...prices) + 0.01;
+        const range = max - min || 1;
+        sparkline = d.price_history.map(p => {
+            const h = Math.max(4, ((p.close - min) / range) * 60);
+            return `<div class="flex flex-col items-center gap-1">
+                <div class="w-3 bg-blue-500 rounded-sm" style="height:${h}px"></div>
+                <span class="text-[9px] text-gray-600">${p.date.split(' ')[1]}</span>
+            </div>`;
+        }).join('');
+    }
+
+    // News list
+    let newsHtml = '';
+    if (d.news && d.news.length > 0) {
+        newsHtml = d.news.map(a => `
+            <div class="flex items-start gap-3 py-2.5 border-b border-gray-800 last:border-0">
+                <div class="text-lg mt-0.5 ${sentimentClass(a.sentiment_score)}">${sentimentIcon(a.sentiment_label)}</div>
+                <div class="flex-1 min-w-0">
+                    <div class="text-sm text-gray-200 leading-snug">${a.title}</div>
+                    <div class="text-xs text-gray-500 mt-0.5">${a.source} &middot; relevance ${(a.relevance * 100).toFixed(0)}% &middot; <span class="${sentimentClass(a.sentiment_score)}">${a.sentiment_score > 0 ? '+' : ''}${a.sentiment_score.toFixed(3)}</span></div>
+                </div>
+            </div>`).join('');
+    } else {
+        newsHtml = '<div class="text-gray-600 text-sm py-4">No news articles found</div>';
+    }
+
+    document.getElementById('results').innerHTML = `
+    <div class="fade-in space-y-4">
+
+        <!-- Title + Status -->
+        <div class="bg-gray-900 rounded-lg border border-gray-800 p-5">
+            <div class="flex items-start justify-between">
+                <div>
+                    <h2 class="text-lg font-semibold text-white">${d.title}</h2>
+                    <div class="text-sm text-gray-500 mt-1">${d.ticker} &middot; ${d.status}</div>
+                </div>
+                ${d.avg_sentiment != null ? `
+                <div class="text-right">
+                    <div class="text-xs text-gray-500">Sentiment</div>
+                    <div class="text-xl font-bold ${sentColor}">${d.avg_sentiment > 0 ? '+' : ''}${d.avg_sentiment.toFixed(3)}</div>
+                </div>` : ''}
+            </div>
+
+            <!-- Price Bar -->
+            <div class="mt-5">
+                <div class="flex justify-between text-xs text-gray-400 mb-1.5">
+                    <span>YES &mdash; $${d.yes_bid != null ? d.yes_bid.toFixed(2) : '--'}</span>
+                    <span>Spread $${d.spread != null ? d.spread.toFixed(2) : '--'}</span>
+                    <span>NO &mdash; $${d.yes_ask != null ? (1 - d.yes_ask).toFixed(2) : '--'}</span>
+                </div>
+                <div class="flex h-8 rounded-lg overflow-hidden">
+                    <div class="price-bar bg-green-600 flex items-center justify-center text-xs font-bold" style="width:${yesWidth}%">
+                        ${yesWidth.toFixed(0)}%
+                    </div>
+                    <div class="price-bar bg-red-600 flex items-center justify-center text-xs font-bold" style="width:${noWidth}%">
+                        ${noWidth.toFixed(0)}%
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Stats Row -->
+        <div class="grid grid-cols-4 gap-3">
+            <div class="bg-gray-900 rounded-lg border border-gray-800 p-4 text-center">
+                <div class="text-xs text-gray-500">Last Price</div>
+                <div class="text-xl font-bold text-white mt-1">$${d.last_price != null ? d.last_price.toFixed(2) : '--'}</div>
+            </div>
+            <div class="bg-gray-900 rounded-lg border border-gray-800 p-4 text-center">
+                <div class="text-xs text-gray-500">24h Volume</div>
+                <div class="text-xl font-bold text-white mt-1">${d.volume_24h != null ? d.volume_24h.toLocaleString() : '--'}</div>
+            </div>
+            <div class="bg-gray-900 rounded-lg border border-gray-800 p-4 text-center">
+                <div class="text-xs text-gray-500">Total Volume</div>
+                <div class="text-xl font-bold text-white mt-1">${d.volume != null ? d.volume.toLocaleString() : '--'}</div>
+            </div>
+            <div class="bg-gray-900 rounded-lg border border-gray-800 p-4 text-center">
+                <div class="text-xs text-gray-500">Open Interest</div>
+                <div class="text-xl font-bold text-white mt-1">${d.open_interest != null ? d.open_interest.toLocaleString() : '--'}</div>
+            </div>
+        </div>
+
+        <!-- Price History + News side by side -->
+        <div class="grid grid-cols-5 gap-4">
+
+            <!-- Price History -->
+            <div class="col-span-2 bg-gray-900 rounded-lg border border-gray-800 p-5">
+                <h3 class="text-sm font-medium text-gray-400 mb-3">7-Day Price History</h3>
+                ${sparkline ? `
+                <div class="flex items-end gap-1.5 h-20">${sparkline}</div>
+                ` : '<div class="text-gray-600 text-sm">No price history available</div>'}
+            </div>
+
+            <!-- News + Sentiment -->
+            <div class="col-span-3 bg-gray-900 rounded-lg border border-gray-800 p-5">
+                <h3 class="text-sm font-medium text-gray-400 mb-3">Related News &amp; Sentiment</h3>
+                ${newsHtml}
+            </div>
+
+        </div>
+
+        <!-- Data Source Footer -->
+        <div class="text-center text-xs text-gray-700 py-2">
+            Live data from Kalshi API &middot; News from Google News RSS &middot; Sentiment via VADER + TextBlob + DistilBERT ensemble
+            <br>Updated ${new Date().toLocaleTimeString()} &middot; Auto-refreshes every 30s
+        </div>
+    </div>`;
+}
+
+// Go
+loadMarkets();
+</script>
+</body>
+</html>
